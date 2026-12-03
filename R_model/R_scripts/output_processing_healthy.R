@@ -55,6 +55,7 @@ output_dir            <- config$project$healthy_dir
 
 df <- read.csv(healthy_input)
 df$scenario <- 'healthy'
+
 df <- interpret_output(df, growth_factor, production_info)
 production_values <- get_production_values(
   df,
@@ -71,9 +72,15 @@ production_values <- get_production_values(
 end_summary <- get_production_summary(production_values, 'healthy')
 
 # save output
-write.csv(df, "R_model/data/healthy_scenario/output_all_days.csv", row.names = FALSE)
-write.csv(production_values, "R_model/data/healthy_scenario/output.csv", row.names = FALSE)
-write.csv(end_summary, "R_model/data/healthy_scenario/output_summarised.csv", row.names = FALSE)
+dir_path <- paste0(output_dir, "_", Sys.Date())
+dir.create(dir_path, recursive = TRUE, showWarnings = FALSE)
+
+filename_output_all_days <- file.path(dir_path, "output_all_days.csv")
+write.csv(df, filename_output_all_days, row.names = FALSE)
+filename_output <- file.path(dir_path, "output.csv")
+write.csv(production_values, filename_output, row.names = FALSE)
+filename_output_summarised <- file.path(dir_path, "output_summarised.csv")
+write.csv(end_summary, filename_output_summarised, row.names = FALSE)
 
 
 # ! note: daily mortality is one day late.
