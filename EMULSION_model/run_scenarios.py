@@ -6,7 +6,7 @@ import os
 # USER SETTINGS
 # -----------------------------------------------------
 
-yaml_file = "work-version.yaml"        # EMULSION model file
+yaml_file = "model.yaml"        # EMULSION model file
 output_base = "outputs"   # where runs will be stored
 folder_name = "all_scenarios"
 
