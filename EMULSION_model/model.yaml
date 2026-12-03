@@ -122,16 +122,12 @@ processes:
     - treatment
     - early_slaughter_state
   individuals:
-    - health_state
-    - bacterial_state
-    - respiratory_state
-    - growth_state
+    - IB_state
+    - secondary_infection_state
+    - performance_state
     - mort_state
     - thinning_state
 
-grouping:
-  population:
-    respi: [bacterial_state, respiratory_state] # to count birds with respiratory signs
     
 #   _____ _        _         __  __            _     _
 #  / ____| |      | |       |  \/  |          | |   (_)
@@ -197,14 +193,14 @@ state_machines:
           name: 'EarlyThinning'
           desc: 'Early thinning triggered if early slaughter is allowed, treatment is triggered, but treatment is not allowed'
           on_enter:
-          - set_var: thinning_time
-            value: time + 1 
+            - set_var: thinning_time
+              value: time + 1 
       - ES:
           name: 'EarlySlaughter'
           desc: 'Early slaughter triggered if early slaughter is allowed, treatment is triggered, but treatment is not allowed'
           on_enter:
-          - set_var: slaughter_time
-            value: time + 1
+            - set_var: slaughter_time
+              value: time + 1
     transitions:
       - {from: NES, to: ET, proba: 'float(AND(Eq(early_slaughter, 1), is_TT, not_yet_treated, StrictGreaterThan(time, thinning_time - 5), StrictLessThan(time, thinning_time)))'}
       - {from: NES, to: ES, proba: 'float(AND(Eq(early_slaughter, 1), is_TT, not_yet_treated, StrictGreaterThan(time, slaughter_time - 5), StrictLessThan(time, slaughter_time)))'}
@@ -217,7 +213,7 @@ state_machines:
   # Health state
   #-------------
 
-  health_state:
+  IB_state:
     desc: 'The state machine which defines the evolution of health states'
     states:
       - pI:
@@ -256,7 +252,7 @@ state_machines:
   #-------------
   # Bacterial state
   #-------------
-  bacterial_state:
+  secondary_infection_state:
     desc: 'The state machine which defines the evolution of secondary bacterial infection'
     states:
       - NB:
@@ -265,19 +261,19 @@ state_machines:
           fillcolor: 'wheat'
       - PB:
           name: 'Pre_bacterial'
-          desc: 'predisposed for bacterial infection after x days'
+          desc: 'predisposed for severe bacterial infection after x days'
           duration: t_until_bact_inf
           fillcolor: 'deepskyblue'
       - B:
           name: 'Bacterial'
-          desc: 'bacterial infection'
+          desc: 'severe bacterial infection'
           duration: length_B
           fillcolor: 'purple'
           on_enter:
           - record_change: cum_B
       - RB:
           name: 'Recovered_bacterial'
-          desc: 'Recovered or did not get a bacterial infection in the first place'
+          desc: 'Recovered or did not get a severe bacterial infection in the first place'
           fillcolor: 'seagreen'
       - RL:
           name: 'Recovered_lesions'
@@ -289,7 +285,7 @@ state_machines:
       - {from: NB, to: PB, proba: 'is_I0 * prop_bact_inf_I0'}
       - {from: NB, to: PB, proba: 'is_I * prop_bact_inf_I'}
 
-      # birds that don't get a secondary infection
+      # birds that don't get a severe bacterial infection
       - {from: NB, to: RB, proba: 'is_I0 * (1 - prop_bact_inf_I0)'}
       - {from: NB, to: RB, proba: 'is_I * (1 - prop_bact_inf_I)'}
 
@@ -314,46 +310,13 @@ state_machines:
         proba: 'treatment_triggered * not_yet_treated  * treatment_allowed * antibiotic_effectiveness'
 
 
-  #-------------
-  # Respiratory state
-  #-------------
-
-  respiratory_state:
-    desc: 'The state machine which defines clinical signs of IB (not bacterial infection!)'
-    states:
-      - H:
-          name: 'Healthy'
-          desc: 'No clinical respiratory signs. Can also be subclinical'
-          fillcolor: 'Gold'
-      - Hi:
-          name: 'Healthy_infected'
-          desc: 'Infected but no respiratory signs yet'
-          duration: 'time_before_respiratory_signs'
-      - RS:
-          name: 'Respiratory_signs'
-          desc: 'Respiratory signs: discharge from eyes and nostrils, sounds (sneezing, coughing, rales...)'
-          fillcolor: 'FireBrick'
-          duration: 'duration_respiratory_signs'
-      - RRS:
-          name: 'Recovered_resp_signs'
-          desc: 'Recovered from respiratory signs of IB'
-          fillcolor: 'Maroon'
-
-    transitions:
-    # infection / development of clinical signs
-    - {from: H, to: Hi, proba: 'is_I'}
-    - {from: Hi, to: RS, proba: '1'}
-
-    # recovery
-    - {from: RS, to: RRS, proba: '1'}
-
 
  #-------------
   # Growth state
   #-------------
 
-  growth_state:
-    desc: 'The state machine which defines reduced growth (as a sign of IB and bacterial infections)'
+  performance_state:
+    desc: 'The state machine which defines the presence of reduced performance (growth and feed intake), a clinical sign of both clinical IB and severe bacterial infections'
     states:
       - NG:
           name: 'Normal growth'
@@ -368,7 +331,7 @@ state_machines:
           name: 'Reduced_growth_infected'
           desc: 'Reduced growth in the group with clinical signs of IB'
           fillcolor: 'SeaGreen'
-          duration: 'duration_reduced_growth' # except in case of secondary infection
+          duration: 'duration_reduced_growth' # except in case of secondary infection, then escape
       - RGb:
           name: 'Reduced_growth_bact'
           desc: 'Reduced growth in chickens with bacterial infection'
@@ -379,22 +342,23 @@ state_machines:
           fillcolor: 'purple'
 
     transitions:
-    # infection
+    # infection: clinical IB, no growth reduction yet
     - {from: NG, to: NGi, proba: 'is_I'}
 
-    # development of reduced growth
+    # development of reduced growth in clinical IB cases
     - {from: NGi, to: RGi, proba: '1'}
 
-    # secondary bacterial infection
+    # development of reduced growth because of secondary bacterial infection
     - {from: RGi, to: RGb, escape: yes, proba: 'is_B'}   # despite a duration for RGi, you can still escape to RGb if in B state
+    - {from: NGi, to: RGb, escape: yes, proba: 'is_B'}   # if secondary infection happens before reduced growth due to IB, also transition. NOTE: normally this shouldn't 
+                                                         # be possible, but in theory it could if durations are changed (e.g. in sensitivity analysis)
+    - {from: NG, to: RGb, proba: 'is_B'} # I0 birds can also get secondary infection
 
     # recovery
-    - {from: RGi, to: NGr, proba: 1 }
+    - {from: RGi, to: NGr, proba: 1 } # normal growth after set duration
     - {from: RGb, to: NGr, proba: 'is_RB'} # normal growth when recovered from the bacterial infection
     - {from: RGb, to: NGr, proba: 'is_RL'} # normal growth when treated for the bacterial infection (but there are still lesions)
 
-    # Notes: chickens can only go to reduced_growth_bacterial group from the reduced_growth IB groups because the durations of IB infection, time until clinical signs and 
-    # time until secondary bact. infection make it impossible to go from normal growth to RGbs.
 
   #-------------
   # Mort state
@@ -415,7 +379,6 @@ state_machines:
           autoremove: yes
 
     transitions:
-      # from no bact infection to 'waiting time'
       - {from: A, to: De, rate: 'is_B * mortality_B + (1 - is_B) * is_I * mortality_I + (1 - is_B) * (1 - is_I) * normal_mortality'}
     
 
@@ -441,10 +404,10 @@ state_machines:
         amount: >
           ROUND(
           float(Eq(time, thinning_time)) * 
-          thinning_number * DIV(total_my_health_state_my_bacterial_state_my_respiratory_state_my_growth_state_my_mort_state_P, total_population)
+          thinning_number * DIV(total_my_IB_state_my_secondary_infection_state_my_performance_state_my_mort_state_P, total_population)
           )
-        # modulates thinning_number by the proportion of animals in each health_state
-        # if you add another state machine then you have to change 'total_my_health_state_..._P'
+        # modulates thinning_number by the proportion of animals in each IB_state
+        # if you add another state machine then you have to change 'total_my_IB_state_..._P'
         on_cross:
           - record_change: cum_thinning   # count number of thinned birds (diseased)
 
@@ -455,6 +418,7 @@ state_machines:
 # |  ___/ _` | '__/ _` | '_ ` _ \ / _ \ __/ _ \ '__/ __|
 # | |  | (_| | | | (_| | | | | | |  __/ ||  __/ |  \__ \
 # |_|   \__,_|_|  \__,_|_| |_| |_|\___|\__\___|_|  |___/
+
 
 parameters:
 
@@ -518,12 +482,6 @@ parameters:
     value: '0.40 / 14'  # =0.029 = 2.9%;  0.40 / 14 = 40x normal mortality
 
   # clinical signs
-  time_before_respiratory_signs:
-    desc: 'days between infection with IB and respiratory signs'
-    value: '1'
-  duration_respiratory_signs:
-    desc: 'length of clinical (respiratory) disease caused by IB'
-    value: '7'
   time_before_reduced_growth:
     desc: 'days between infection with IB and reduced growth'
     value: '2'
@@ -597,15 +555,8 @@ parameters:
   percentage_daily_mortality:
     value: '100 * daily_mortality'
   percentage_mortality:
-    desc: 'TOTAL mortality as % of initial population, both in health_state and in bacterial_state'
+    desc: 'TOTAL mortality as % of initial population, both in IB_state and in secondary_infection_state'
     value: '100 * cum_mort / initial_population_size'
-
-  total_resp_signs:
-    desc: 'total number of chickens with respiratory signs, either due to IB or to bacterial infection'
-    value: 'total_RS + total_B - total_B_RS'
-  percentage_total_resp_signs:
-    desc: '% of chickens with respiratory signs, either due to IB or to bacterial infection'
-    value: 'total_resp_signs / total_P * 100'
 
 # state variables
 statevars:
@@ -648,18 +599,16 @@ prototypes:
   individuals:
     - healthy:
         desc: 'healthy individuals'
-        health_state: S
-        bacterial_state: NB
-        respiratory_state: H
-        growth_state: NG
+        IB_state: S
+        secondary_infection_state: NB
+        performance_state: NG
         mort_state: A
         thinning_state: P
     - late_infected:
         desc: 'individuals that become infected at introduction_time'
-        health_state: pI
-        bacterial_state: NB
-        respiratory_state: H
-        growth_state: NG
+        IB_state: pI
+        secondary_infection_state: NB
+        performance_state: NG
         mort_state: A
         thinning_state: P
 
@@ -713,6 +662,7 @@ outputs:
       - duration_reduced_growth
       - t_until_bact_inf
       - treatment_trigger
+      - antibiotic_effectiveness
       - prop_bact_factor
       - length_B
       - mortality_I
@@ -735,9 +685,6 @@ outputs:
       - percentage_prevalence
       - percentage_prevalence_secondary
       - percentage_prevalence_recovered_lesions
-      - percentage_resp_signs_IB
-      - percentage_total_resp_signs
       - percentage_daily_mortality
-
 
 ...
