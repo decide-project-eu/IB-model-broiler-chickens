@@ -1,0 +1,588 @@
+# Setup
+
+suppressPackageStartupMessages({
+  library(dplyr)
+  library(ggplot2)
+  library(patchwork)
+  library(scales)
+  #library(ggh4x)
+})
+
+source('R_model/R_scripts/output_processing_functions.R')
+source('R_model/R_scripts/config_functions.R')
+
+options(scipen = 999)
+
+config <- ReadAndValidateConfig("R_model/config/config.yaml")
+summary_dir  <- config$project$summary_dir
+healthy_dir  <- config$project$healthy_dir
+date_of_data <- "2026-09-25"   #to open the right healthy directory
+sens_summary_dir <- config$project$sens_summary_dir
+
+
+n_birds <- config$R_model$n_birds
+vaccination <- config$R_model$vaccination
+vaccination_default <- config$R_model$vaccination_default
+early_slaughter <- config$R_model$early_slaughter
+early_slaughter_default <- config$R_model$early_slaughter_default
+introduction_time <- config$R_model$introduction_time
+introduction_time_default <- config$R_model$introduction_time_default
+
+
+# get summary datasets (all runs/simulations taken together)
+df_summary <- read.csv(paste0(summary_dir, "/output_summarised.csv")) %>%
+  filter(prop_bact_factor == 1)  # to correct earlier versions with more factors
+df_summary_with_bact <- read.csv(paste0(summary_dir, "/output_summarised.csv"))
+df_healthy_summary <- read.csv(
+  paste0(healthy_dir, "_", date_of_data, "/output_summarised.csv")
+  )
+
+# identify the default model
+df_default <- df_summary %>% filter(
+  vaccination_scenario == vaccination_default,
+  introduction_time == introduction_time_default,
+  early_slaughter == early_slaughter_default,
+)
+
+# get datasets with all runs
+df_allruns <- read.csv(paste0(summary_dir, "/output.csv")) %>%
+  filter(prop_bact_factor == 1)  # to correct earlier versions with more factors
+
+df_healthy_allruns <- read.csv(
+  paste0(healthy_dir, "_", date_of_data, "/output.csv")
+  )
+
+df_allruns_default <- df_allruns %>% filter(
+  vaccination_scenario == vaccination_default,
+  introduction_time == introduction_time_default,
+  early_slaughter == early_slaughter_default
+)
+
+
+######################
+###  Descriptives  ###
+######################
+
+# Cumulative incidence
+df_default$median_cum_clin_IB / 30000
+df_default$min_cum_clin_IB / 30000
+df_default$max_cum_clin_IB / 30000
+
+df_default$median_cum_secondary / 30000
+df_default$min_cum_secondary / 30000
+df_default$max_cum_secondary / 30000
+
+# Daily mortality exceeding threshold
+df_default$fraction_treatment_triggered
+df_default$fraction_treated
+
+# already happened at thinning?
+mean(df_allruns_default$treatment_triggered_thinning)
+
+# how much early slaughter?
+earlydf <- df_summary %>%
+  filter(
+    vaccination_scenario ==0
+    ) %>%
+  select(
+    vaccination_scenario,
+    introduction_time,
+    early_slaughter,
+    early_slaughter_triggered,
+    early_thinning_triggered
+  ) %>%
+  arrange(
+    introduction_time,
+    early_slaughter
+  )
+View(earlydf)
+
+df_default$median_mort *100
+df_default$min_mort *100
+df_default$max_mort *100
+
+df_default$median_FCR 
+df_default$min_FCR 
+df_default$max_FCR 
+
+df_healthy_summary$median_FCR
+df_healthy_summary$min_FCR  
+df_healthy_summary$max_FCR
+
+df_default$median_avg_BW 
+df_default$min_avg_BW  
+df_default$max_avg_BW  
+
+df_healthy_summary$median_avg_BW 
+df_healthy_summary$min_avg_BW  
+df_healthy_summary$max_avg_BW  
+
+(df_default$median_cum_FI - df_healthy_summary$median_cum_FI) / df_healthy_summary$median_cum_FI * 100
+df_default$min_FI - df_healthy_summary$median_FI
+df_default$max_FI - df_healthy_summary$median_FI
+
+df_healthy_summary$median_mort *100
+df_healthy_summary$min_mort *100
+df_healthy_summary$max_mort *100
+
+df_default$median_FCR 
+df_default$min_FCR 
+df_default$max_FCR 
+
+df_default$median_avg_BW 
+df_default$min_avg_BW  
+df_default$max_avg_BW 
+
+
+#################################################
+###  Table: Comparison with IBV-free scenario ###
+#################################################
+
+# calculations for median difference (with 95% simulation range)
+# that are used in tables below
+
+# economic loss is delta (margin) compared with IBV-free
+# mortality also compared with IBV-free
+# BW and condemnation are set values and treatment is always 0,
+# so no need to compare each scenario
+
+# for economic loss and mortality:
+# within each scenario, calculate diff between each combination of IBV and IBV-free simulation
+# (using function outer())
+
+# create empty list to store results
+results <- vector(
+  "list",
+  length(vaccination) *
+    length(introduction_time) *
+    length(early_slaughter)
+)
+i <- 1
+healthy_cond <- df_healthy_summary$median_cond
+healthy_avg_BW <- df_healthy_summary$median_avg_BW
+
+# loop through all scenarios, calculate differences with IBV-free scenarios
+for(vaccine_scenario in vaccination){
+  for(intro_day in introduction_time){
+    for(early_slaughter_scenario in early_slaughter){
+      
+      df_ibv <- df_allruns %>%
+        filter(
+          vaccination_scenario == vaccine_scenario,
+          introduction_time == intro_day,
+          early_slaughter == early_slaughter_scenario
+        )
+      
+      economic_loss <- as.vector(outer(
+        df_ibv$delta, 
+        df_healthy_allruns$delta, 
+        FUN = "-")
+      )
+      
+      mort_diff <- as.vector(outer(
+        df_ibv$mortality, 
+        df_healthy_allruns$mortality,
+        FUN = "-")
+      )
+      
+      results[[i]] <- tibble(
+        vaccination_scenario = vaccine_scenario,
+        introduction_time = intro_day,
+        early_slaughter = early_slaughter_scenario,
+        
+        median_economic_loss = round(median(economic_loss)/n_birds * 1000, 0),  
+        lower_95_economic_loss = round(unname(quantile(
+          economic_loss, 0.025)) /n_birds * 1000, 0),
+        upper_95_economic_loss = round(unname(quantile(
+          economic_loss, 0.975)) /n_birds * 1000, 0),
+        
+        median_mort_diff = scales::percent(median(mort_diff), accuracy = 0.1),
+        lower_95_mort_diff = scales::percent(unname(
+          quantile(mort_diff, 0.025)), accuracy = 0.1),
+        upper_95_mort_diff = scales::percent(unname(
+          quantile(mort_diff, 0.975)), , accuracy = 0.1),
+        
+        weight_diff = round(
+          (median(df_ibv$avg_BW) - healthy_avg_BW) * 1000, 
+          0
+          ), # in grams!
+        lower_95_weight_diff = round(
+          (quantile(df_ibv$avg_BW, 0.025) - healthy_avg_BW) * 1000, 
+          0
+          ), # in grams!
+        upper_95_weight_diff = round(
+          (quantile(df_ibv$avg_BW, 0.975) - healthy_avg_BW) * 1000, 
+          0
+          ) ,# in grams!
+        
+        extra_condemnation = scales::percent(
+          median(df_ibv$condemned_total) - healthy_cond,
+          accuracy = 0.1
+        ),
+        lower_95_extra_condemnation = scales::percent(
+          quantile(df_ibv$condemned_total, 0.025) - healthy_cond, 
+          accuracy = 0.1
+        ),
+        upper_95_extra_condemnation = scales::percent(
+          quantile(df_ibv$condemned_total, 0.975) - healthy_cond, 
+          accuracy = 0.1
+        ),
+        
+        ddd = round(
+          median(df_ibv$DDD_year), 
+          0
+          ),
+        ddd_min = round(
+          quantile(df_ibv$DDD_year, 0.025), 
+          0
+          ),
+        ddd_max = round(
+          quantile(df_ibv$DDD_year, 0.975), 
+          0
+          ),
+        
+      )
+      
+      i <- i + 1
+      
+    }
+  }
+}
+
+# combine results in a dataframe
+df_costs <- bind_rows(results)
+
+write.csv(df_costs, 'R_model/output_tables/costs_simulations.csv')
+
+
+# Extra variables: feed costs, weight revenue
+# of default scenario
+
+df_ibv <- df_allruns %>%
+  filter(
+    vaccination_scenario == 0,
+    introduction_time == 14,
+    early_slaughter == 0
+  )
+
+weight_rev_diff <- as.vector(outer(
+  df_ibv$weight_revenue, 
+  df_healthy_allruns$weight_revenue, 
+  FUN = "-")
+)
+
+median(weight_rev_diff)
+median(weight_rev_diff)/30
+quantile(weight_rev_diff, 0.025)
+quantile(weight_rev_diff, 0.975)
+
+
+feed_costs_diff <- as.vector(outer(
+  df_ibv$feed_cost, 
+  df_healthy_allruns$feed_cost, 
+  FUN = "-")
+)
+
+median(feed_costs_diff)
+median(feed_costs_diff)/30
+quantile(feed_costs_diff, 0.025)
+quantile(feed_costs_diff, 0.975)
+
+
+#################
+###  Barplot  ###
+#################
+
+# Economic outcomes of selected scenarios
+
+# slaughter revenue, feed cost, treatment cost, MOFIC
+# scenarios: introduction day (3)
+plot_outcomes_per_intro_day()
+
+# Versions with early slaughter and different vaccination scenarios
+i <- plot_outcomes_with_grouping(
+  vaccination = 0,
+  title_vaccine = TRUE
+  )
+j <- plot_outcomes_with_grouping(
+  vaccination = 0.5,
+  title_vaccine = TRUE
+  )
+k <- plot_outcomes_with_grouping(
+  vaccination = 1,
+  title_vaccine = TRUE
+  )
+i
+j
+k
+
+
+##########################
+###    Sensitivity     ###
+##########################
+
+healthy_delta_1000 <- df_healthy_summary$median_delta / 30
+# later, delta_1000 (per 1000 chicks) is also calculated for IBV scenarios
+
+df_bact <- df_summary_with_bact %>% 
+  filter(
+    vaccination_scenario == 0,
+    introduction_time == 14,
+    early_slaughter == 0
+  ) %>%
+  select(
+    beta,
+    recovery,
+    prop_clinical,
+    t_until_bact_inf,
+    prop_bact_factor,
+    time_before_reduced_growth,
+    duration_reduced_growth,
+    length_B,
+    mortality_I,
+    mortality_B,
+    condemnation_B,
+    growth_factor,
+    antibiotic_effectiveness,
+    treatment_trigger,
+    median_delta
+  ) %>%
+  mutate(
+    growth_factor = as.numeric(case_when(
+      growth_factor == "low" ~ '0.5',
+      growth_factor == "middle"~ '1',
+      growth_factor == "high"~ '1.5',
+    )),
+    median_delta_1000 = median_delta / 30
+  )
+
+sens_filename <- paste0(sens_summary_dir, "/sens_output_summarised.csv")
+df_sens <- read.csv(sens_filename) %>%
+  select(
+    beta,
+    recovery,
+    prop_clinical,
+    t_until_bact_inf,
+    prop_bact_factor,
+    time_before_reduced_growth,
+    duration_reduced_growth,
+    length_B,
+    mortality_I,
+    mortality_B,
+    condemnation_B,
+    growth_factor,
+    antibiotic_effectiveness,
+    treatment_trigger,
+    median_delta
+  ) %>%
+  mutate(
+    growth_factor = as.numeric(case_when(
+      growth_factor == "low" ~ '0.5',
+      growth_factor == "middle"~ '1',
+      growth_factor == "high"~ '1.5',
+    )),
+    median_delta_1000 = median_delta / 30 #per 1000 chickens
+  ) %>%
+  union(df_bact) %>%
+  mutate(
+    median_loss = healthy_delta_1000 - median_delta_1000
+  ) %>%
+  select(-c(median_delta, median_delta_1000))
+
+colnames(df_sens)
+colnames(df_sens) <- c(
+  "Transmission rate",
+  "Recovery rate",               
+  "Proportion subclinical IB", "Time before bacterial infection",      
+  "Probability of bacterial infection",  "Time before reduced performance IB",
+  "Duration reduced performance IB",    "Duration bacterial infection"          ,        
+  "Mortality factor IB\u00B3",
+  "Mortality factor bacterial infection",
+  "Condemnation bacterial lesions",
+  "Performance reduction\u00B2",
+  "Antibiotic effectiveness\u00B9", "Mortality triggering treatment",      
+          "median_loss" 
+)
+
+variables <- setdiff(colnames(df_sens), "median_loss")
+
+# identify baseline values from default model (per 1000 chickens!)
+base_delta_1000 <- df_default$median_delta / 30
+base_loss <- healthy_delta_1000 - base_delta_1000
+
+library(tidyr)
+tornado <- df_sens %>%
+  #select(all_of(variables), median_delta) %>%
+  pivot_longer(
+    cols = all_of(variables),
+    names_to = "Variable",
+    values_to = "Value"
+  )
+
+tornado_summary <- tornado %>%
+  group_by(Variable) %>%
+  summarise(
+    Low = if (min(Value) == median(Value))
+      NA_real_
+    else
+      median_loss[Value == min(Value)][1],
+    
+    High = if (max(Value) == median(Value))
+      NA_real_
+    else
+      median_loss[Value == max(Value)][1]
+  )
+
+tornado_long <- tornado_summary %>%
+  mutate(
+    order_value = case_when(
+      is.na(Low) ~ abs(High - base_loss),  # prevents NA to get on top
+      is.na(High) ~ abs(Low - base_loss),
+      TRUE ~ abs(High - Low)
+    )
+  ) %>%
+  select(Variable, Low, High, order_value) %>%
+  pivot_longer(
+    cols = c(Low, High),
+    names_to = "Direction",
+    values_to = "Outcome"
+  ) %>%
+  mutate(
+    Change = Outcome - base_loss
+  )
+
+ggplot(tornado_long,
+       aes(y = reorder(Variable, order_value))) +
+  geom_segment(
+    aes(x = 0, xend = Change, yend = Variable, color = Direction),
+    linewidth = 3
+  ) +
+  geom_point(
+    aes(x = Change, color = Direction),
+    size = 6
+  ) +
+  # add reference line with text
+  geom_vline(xintercept = 0, linetype = "dashed") +
+  annotate(
+    "label",
+    x = 0,
+    y = Inf,
+    label = "Default \n scenario",
+    fill = "white",
+    label.size = 0,
+    vjust = 0,
+    size = 4
+  ) +
+  scale_color_manual(
+    values = c(
+      Low = "#00A6D6",
+      High = "#6A3D9A"
+    ),
+    labels = c(
+      Low = "-50%",
+      High = "+50%"
+    )
+  ) +
+    labs(
+      x = "Change in economic losses (€/1,000 birds)",
+      y = "Parameter",
+      color = 'Parameter change'
+  ) +
+  theme_classic(base_size = 18) +
+  coord_cartesian(clip = "off") +
+  theme(
+    legend.position = "inside",
+    legend.position.inside = c(0.8, 0.2),
+    plot.margin = margin(t = 50, r = 10, b = 10, l = 10)
+  )
+
+# Not change but actual value
+ggplot(tornado_long,
+       aes(y = reorder(Variable, order_value))) +
+  geom_segment(
+    aes(x = base_loss, xend = Outcome,
+        yend = Variable, color = Direction),
+    linewidth = 3
+  ) +
+  geom_point(
+    aes(x = Outcome, color = Direction),
+    size = 6
+  ) +
+  geom_vline(xintercept = base_loss, linetype = "dashed")+
+  annotate(
+    "label",
+    x = base_loss,
+    y = Inf,
+    label = "Default \n scenario",
+    fill = "white",
+    label.size = 0,
+    vjust = 0,
+    size = 4
+  ) +
+  scale_color_manual(
+    values = c(
+      Low = "#00A6D6",
+      High = "#6A3D9A"
+    ),
+    labels = c(
+      Low = "-50%",
+      High = "+50%"
+    )
+  ) +
+  labs(
+    x = "Economic loss (€/1,000 birds)",
+    y = "Parameter",
+    color = 'Parameter change'
+  ) +
+  theme_classic(base_size = 18) +
+  coord_cartesian(clip = "off") +
+  theme(
+    legend.position = "inside",
+    legend.position.inside = c(0.25, 0.2),
+    plot.margin = margin(t = 50, r = 10, b = 10, l = 10)
+  )
+
+
+##########################
+### Infection dynamics ###
+##########################
+
+# Here we use the daily data (no summary)
+df_daily <- read.csv(paste0(summary_dir, "/output_all_days.csv"))
+
+# all scenarios
+plot_infection_dynamics(
+    df_daily,
+    early_slaughter_values = c(0, 1),
+    vaccination_values = c(0, 0.5),
+    introduction_time_values = c(14, 21, 28)
+)
+
+# only early slaughter 0
+plot_infection_dynamics(
+  df_daily,
+  early_slaughter_values = 0,
+  vaccination_values = c(0, 0.5),
+  introduction_time_values = c(14, 21, 28)
+)
+
+source('R_model/R_scripts/output_processing_functions.R')
+# only early slaughter 1
+plot_infection_dynamics(
+  df_daily,
+  early_slaughter_values = 1,
+  vaccination_values = c(0, 0.5),
+  introduction_time_values = c(14, 21, 28)
+)
+
+# only default scenario
+plot_infection_dynamics(
+  df_daily,
+  early_slaughter_values = 0,
+  vaccination_values = 0,
+  introduction_time_values = 14
+)
+    vaccination_scenario,
+    introduction_time,
+    early_slaughter
+  )
