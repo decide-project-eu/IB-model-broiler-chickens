@@ -10,7 +10,7 @@ The model is based on the EMULSION framework (Picault et al., 2019).
 
 ## Description
 
-The model simulates an outbreak of IB within a broiler flock. It is based on a typical infection in Dutch conventional broiler flocks with a non-nephropathogenic strain. Severe secondary bacterial infections are also taken into account.
+The model simulates an outbreak of IB within a broiler flock. It is based on a typical infection in Dutch conventional broiler flocks with a non-nephropathogenic strain. Severe secondary bacterial infections are also taken into account, as are antibiotic treatment and thinning.
 Different scenarios can be compared, such as different introduction times, vaccinations, and early slaughter.
 
 ## How to run the models
