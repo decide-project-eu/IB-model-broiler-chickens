@@ -21,16 +21,16 @@ higher_FCR_IB <- 1 + FCR_change_IB # this is without taking mortality into accou
 higher_FCR_B <- 1 + FCR_change_B
 
 # values for sensitivity analysis
-sens_growth_factor <- config$R_sensitivity$sens_growth_factor
+# ! these are set to 0.5 and 1.5 and can't be changed in config, only here
 
-lower_DG_IB_low <- 1 + sens_growth_factor[[1]] * DG_change_IB
-lower_DG_IB_high <- 1 + sens_growth_factor[[2]] * DG_change_IB
-lower_DG_B_low <- 1 + sens_growth_factor[[1]] * DG_change_B
-lower_DG_B_high <- 1 + sens_growth_factor[[2]] * DG_change_B
-higher_FCR_IB_low <- 1 + sens_growth_factor[[1]] * FCR_change_IB
-higher_FCR_IB_high <- 1 + sens_growth_factor[[2]] * FCR_change_IB
-higher_FCR_B_low <- 1 + sens_growth_factor[[1]] * FCR_change_B
-higher_FCR_B_high <- 1 + sens_growth_factor[[2]] * FCR_change_B
+lower_DG_IB_low <- 1 + 0.5 * DG_change_IB
+lower_DG_IB_high <- 1 + 1.5 * DG_change_IB
+lower_DG_B_low <- 1 + 0.5 * DG_change_B
+lower_DG_B_high <- 1 + 1.5 * DG_change_B
+higher_FCR_IB_low <- 1 + 0.5 * FCR_change_IB
+higher_FCR_IB_high <- 1 + 1.5 * FCR_change_IB
+higher_FCR_B_low <- 1 + 0.5 * FCR_change_B
+higher_FCR_B_high <- 1 + 1.5 * FCR_change_B
 
 # Use DG and FCR to calculate FI
 lower_FI_IB <- lower_DG_IB * higher_FCR_IB
