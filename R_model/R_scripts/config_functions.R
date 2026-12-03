@@ -97,6 +97,16 @@ ReadAndValidateConfig <- function(config_path) {
   CheckRange(config$R_model$DG_change_B, "R_model.DG_change_B", max_value = 0)
   CheckRange(config$R_model$FCR_change_IB, "R_model.FCR_change_IB", min_value = 0)
   CheckRange(config$R_model$FCR_change_B, "R_model.FCR_change_B", min_value = 0)
+  CheckRange(config$R_model$n_birds, "R_model.n_birds", min_value = 1)
+  CheckVector(config$R_model$vaccination,
+              "vaccination", "numeric", min_length = 1)
+  CheckRange(config$R_model$vaccination_default, "vaccination_default", min_value = 0)
+  CheckVector(config$R_model$early_slaughter,
+              "early_slaughter", "numeric", min_length = 1)
+  CheckRange(config$R_model$early_slaughter_default, "early_slaughter_default", min_value = 0)
+  CheckVector(config$R_model$introduction_time,
+              "introduction_time", "numeric", min_length = 1)
+  CheckRange(config$R_model$introduction_time_default, "introduction_time_default", min_value = 1)
   
   CheckVector(config$R_sensitivity$sens_growth_factor,
               "R_sensitivity.sens_growth_factor", "character", min_length = 1)
