@@ -4,7 +4,7 @@ import os
 # USER SETTINGS
 # -----------------------------------------------------
 
-yaml_file = "work-version.yaml"
+yaml_file = "model.yaml"
 output_base = "outputs"
 
 n_rounds = 100
