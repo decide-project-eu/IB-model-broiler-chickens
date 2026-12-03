@@ -6,19 +6,9 @@
 # Before starting
 # ------------------------
 
-setwd("C:/Users/4243692/models/ibv-model")
-
 suppressPackageStartupMessages({
   library(dplyr)
-  library(readxl)
-  library(tidyr)
-  library(stringr)
   library(purrr) #for accumulate function
-  library(ggplot2)
-  library(patchwork)
-  library(scales)
-  library(flextable)
-  library(officer)
 })
 
 source('R_model/R_scripts/output_processing_functions.R')
@@ -50,15 +40,13 @@ n_birds               <- config$R_model$n_birds
 
 input_dir             <- config$project$input_dir
 output_dir            <- config$project$output_dir
+summary_dir           <- config$project$summary_dir
 
 sens_input_dir        <- config$project$sens_input_dir
 sens_output_dir       <- config$project$sens_output_dir
 
 sens_condemnation     <- config$R_sensitivity$sens_condemnation
 sens_growth_factor    <- config$R_sensitivity$sens_growth_factor
-sens_slaughter_price  <- config$R_sensitivity$sens_slaughter_price
-sens_feed_price       <- config$R_sensitivity$sens_feed_price
-sens_ab_price_per_chick <- config$R_sensitivity$sens_ab_price_per_chick
 
 # treated_days is always 3 because this is used for the days when treatment
 # is allowed in the EMULSION model.
@@ -86,12 +74,8 @@ all_scenarios_summarised <- list()
 scenario <- 1
 for(model_output in dataFiles){
   
-  # skip simulations with wrong introduction time
-  if(model_output$introduction_time[1] == 7){
-    next
-  }
-  
   df <- interpret_output(model_output, growth_factor, production_info)
+  
   production_values <- get_production_values(
     df,
     DOA = DOA,
@@ -104,7 +88,9 @@ for(model_output in dataFiles){
     vaccine_price_per_chick = vaccine_price_per_chick,
     n_birds = n_birds
     )
+  
   end_summary <- get_production_summary(production_values, scenario)
+  
   daily_all_scenarios[[scenario]] <- df
   all_scenarios[[scenario]] <- production_values
   all_scenarios_summarised[[scenario]] <- end_summary
@@ -136,7 +122,7 @@ write.csv(all_scenarios_summarised, filename_summary, row.names = FALSE)
 ########################
 
 # 1) process and summarise outputs from EMULSION sensitivity runs
-# 2) change condemnation, performance and prices in default model
+# 2) change condemnation and performance in default model
 
 
 # 1) process and summarise outputs from EMULSION sensitivity runs
@@ -149,12 +135,14 @@ files_to_read_sens = list.files(
 print(paste('Number of files:', length(files_to_read_sens)))
 dataFiles_sens = lapply(files_to_read_sens, read.csv)
 
+
 # loop through all data files
 daily_all_scenarios_sens <- list()
 all_scenarios_sens <- list()
 sens_summarised <- list()
 scenario <- 1
 for(model_output in dataFiles_sens){
+
   df <- interpret_output(model_output, growth_factor, production_info)
   production_values <- get_production_values(
     df,
@@ -174,17 +162,13 @@ for(model_output in dataFiles_sens){
   sens_summarised[[scenario]] <- end_summary
   scenario <- scenario + 1
 }
-all_scenarios_summarised_sens1 <- bind_rows(sens_summarised)
 
-# provide a summary of different scenarios
-check_scenarios(all_scenarios_summarised_sens1)
-
-
-
-# 2) change condemnation, performance and prices here
+# 2) change condemnation, performance here
 
 # get default model output
-# run loop with condemnation, performance and prices adapted
+# run loop with condemnation, performance adapted
+
+daily_all_scenarios <- read.csv(filename_all_days)
 
 default_scenario <- daily_all_scenarios %>%
   filter(
@@ -195,22 +179,33 @@ default_scenario <- daily_all_scenarios %>%
   )
 
 #search for 'raw' default model (for growth factor change)
+files_to_read = list.files(
+  path = input_dir,  # directory to search within
+  recursive = TRUE,          # search subdirectories
+  full.names = TRUE          # return the full path
+)
+dataFiles = lapply(files_to_read, read.csv)
+
 for(model_output in dataFiles){
   
-  # skip simulations with wrong introduction time
+  # find the default model
   if(model_output$introduction_time[1] == 14){
     if(model_output$vaccination_scenario[1] == 0){
       if(model_output$early_slaughter[1] == 0){
         if(model_output$prop_bact_factor[1] == 1){
           default_model_output <- model_output
+          
+          # fix bug: add antibiotic_effectiveness if missing
+          if(length(default_model_output$antibiotic_effectiveness) == 0){
+            print('Antibiotic effectiveness was missing in default model')
+            default_model_output$antibiotic_effectiveness = 0.9
+          }
         }
       }
     }
   }
 }
 
-
-sens_summarised <- list()
 for(condemnation_B in sens_condemnation){
   production_values <- get_production_values(
     default_scenario,
@@ -253,70 +248,19 @@ for(growth_factor in sens_growth_factor){
 
 growth_factor <- "middle"
 
-for(slaughter_price in sens_slaughter_price){
-  production_values <- get_production_values(
-    default_scenario,
-    DOA = DOA,
-    condemnation_base = condemnation_base,
-    condemnation_B = condemnation_B,
-    slaughter_price = slaughter_price,
-    feed_price = feed_price,
-    ab_price_per_chick = ab_price_per_chick,
-    ab_price_constant = ab_price_constant,
-    vaccine_price_per_chick = vaccine_price_per_chick,
-    n_birds = n_birds
+all_scenarios_summarised_sens <- bind_rows(sens_summarised)
+
+# debug: remove one extra scenario with everything default
+all_scenarios_summarised_sens <- all_scenarios_summarised_sens %>%
+  filter(
+    !(beta == 0.78 & round(recovery, 2) == 0.08 & prop_clinical == 0.90 &
+        prop_bact_factor == 1 & mortality_I == 0.0009425 & 
+       round(mortality_B, 2) == 0.03 & length_B == 14 & 
+       time_before_reduced_growth == 2 & duration_reduced_growth == 8 &
+        t_until_bact_inf == 5 & antibiotic_effectiveness == 0.9 & 
+       treatment_trigger == 0.002 & condemnation_B == 1 & growth_factor == "middle"
+        )
   )
-  end_summary <- get_production_summary(production_values, scenario)
-  sens_summarised[[scenario]] <- end_summary
-  scenario <- scenario + 1
-}
-
-slaughter_price       <- config$R_model$slaughter_price
-
-for(feed_price in sens_feed_price){
-  production_values <- get_production_values(
-    default_scenario,
-    DOA = DOA,
-    condemnation_base = condemnation_base,
-    condemnation_B = condemnation_B,
-    slaughter_price = slaughter_price,
-    feed_price = feed_price,
-    ab_price_per_chick = ab_price_per_chick,
-    ab_price_constant = ab_price_constant,
-    vaccine_price_per_chick = vaccine_price_per_chick,
-    n_birds = n_birds
-  )
-  end_summary <- get_production_summary(production_values, scenario)
-  sens_summarised[[scenario]] <- end_summary
-  scenario <- scenario + 1
-}
-
-feed_price       <- config$R_model$feed_price
-
-for(ab_price_per_chick in sens_ab_price_per_chick){
-  production_values <- get_production_values(
-    default_scenario,
-    DOA = DOA,
-    condemnation_base = condemnation_base,
-    condemnation_B = condemnation_B,
-    slaughter_price = slaughter_price,
-    feed_price = feed_price,
-    ab_price_per_chick = ab_price_per_chick,
-    ab_price_constant = ab_price_constant,
-    vaccine_price_per_chick = vaccine_price_per_chick,
-    n_birds = n_birds
-  )
-  end_summary <- get_production_summary(production_values, scenario)
-  sens_summarised[[scenario]] <- end_summary
-  scenario <- scenario + 1
-}
-
-all_scenarios_summarised_sens2 <- bind_rows(sens_summarised)
-all_scenarios_summarised_sens <- bind_rows(
-  all_scenarios_summarised_sens1,
-  all_scenarios_summarised_sens2
-)
-
 
 # save output
 dir_path <- paste0(sens_output_dir, "/sensitivity_", Sys.Date())
@@ -324,6 +268,4 @@ dir.create(dir_path, recursive = TRUE, showWarnings = FALSE)
 
 filename_summary <- file.path(dir_path, "sens_output_summarised.csv")
 write.csv(all_scenarios_summarised_sens, filename_summary, row.names = FALSE)
-
-
 
