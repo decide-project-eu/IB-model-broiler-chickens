@@ -4,15 +4,9 @@
 
 suppressPackageStartupMessages({
   library(dplyr)
-  library(readxl)
-  library(tidyr)
-  library(stringr)
   library(purrr) #for accumulate function
   library(ggplot2)
   library(patchwork)
-  library(scales)
-  library(flextable)
-  library(officer)
 })
 
 source('R_model/R_scripts/output_processing_functions.R')
