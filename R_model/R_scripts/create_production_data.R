@@ -1,6 +1,5 @@
 library(dplyr)
 library(readxl)
-setwd("C:/Users/4243692/models/ibv-model")
 
 source('R_model/R_scripts/config_functions.R')
 
